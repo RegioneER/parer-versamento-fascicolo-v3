@@ -25,7 +25,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import it.eng.parer.fascicolo.beans.IConfigurationDao;
+import it.eng.parer.fascicolo.beans.cache.CacheHelper;
 import it.eng.parer.fascicolo.beans.exceptions.ParamApplicNotFoundException;
+import it.eng.parer.fascicolo.beans.utils.CacheUtil;
 import it.eng.parer.fascicolo.beans.utils.ParametroApplDB;
 import it.eng.parer.fascicolo.beans.utils.ParametroApplDB.TipoAplVGetValAppart;
 import it.eng.parer.fascicolo.beans.utils.converter.FlagConverter;
@@ -48,6 +50,9 @@ public class ConfigurationDao implements IConfigurationDao {
 
     @Inject
     IConfigurationDao me;
+
+    @Inject
+    CacheHelper cacheHelper;
 
     /**
      * Default constructor.
@@ -94,6 +99,22 @@ public class ConfigurationDao implements IConfigurationDao {
      * @return Valore del parametro indicato secondo nome
      */
     private String getParamApplicValue(String nmParamApplic, long idStrut, long idAmbiente,
+            long idTipoUnitaDoc, long idAaTipoFascicolo,
+            TipoAplVGetValAppart tipoAplVGetValAppart) {
+        // cache distribuita (Redis): solo i valori trovati, le eccezioni non vengono memorizzate
+        final String cacheKey = CacheUtil.genCacheKey("param", nmParamApplic,
+                tipoAplVGetValAppart, idStrut, idAmbiente, idTipoUnitaDoc, idAaTipoFascicolo);
+        String cached = cacheHelper.getParamApplic(cacheKey);
+        if (cached != null) {
+            return cached;
+        }
+        String value = loadParamApplicValue(nmParamApplic, idStrut, idAmbiente, idTipoUnitaDoc,
+                idAaTipoFascicolo, tipoAplVGetValAppart);
+        cacheHelper.putParamApplic(cacheKey, value);
+        return value;
+    }
+
+    private String loadParamApplicValue(String nmParamApplic, long idStrut, long idAmbiente,
             long idTipoUnitaDoc, long idAaTipoFascicolo,
             TipoAplVGetValAppart tipoAplVGetValAppart) {
 

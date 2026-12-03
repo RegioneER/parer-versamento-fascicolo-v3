@@ -61,4 +61,32 @@ public class Profiles {
             return "test";
         }
     }
+
+    /**
+     * Come {@link H2} ma con la cache distribuita (Redis) attiva. Se non e' valorizzato
+     * QUARKUS_REDIS_HOSTS (es. in CI, dove Redis e' un service) viene avviato un Redis tramite dev
+     * services.
+     */
+    public static class Redis extends H2 {
+        @Override
+        public Set<String> tags() {
+            return new HashSet<>(Arrays.asList("unit"));
+        }
+
+        @SuppressWarnings({
+                "rawtypes", "unchecked" })
+        @Override
+        public Map getConfigOverrides() {
+            Map<String, String> overrides = new HashMap<>(super.getConfigOverrides());
+            overrides.put("parer.fascicolo.cache.enabled", "true");
+            overrides.put("quarkus.hibernate-orm.statistics", "true");
+            if (System.getenv("QUARKUS_REDIS_HOSTS") == null) {
+                overrides.put("quarkus.devservices.enabled", "true");
+                overrides.put("quarkus.redis.devservices.enabled", "true");
+                // il datasource H2 e' gestito da H2DatabaseTestResource
+                overrides.put("quarkus.datasource.devservices.enabled", "false");
+            }
+            return overrides;
+        }
+    }
 }

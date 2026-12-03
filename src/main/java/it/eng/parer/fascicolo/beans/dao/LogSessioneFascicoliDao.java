@@ -25,7 +25,7 @@ import java.util.Map;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.exception.ExceptionUtils;
 
-import it.eng.parer.fascicolo.beans.AppServerInstance;
+import it.eng.parer.fascicolo.beans.CustomServerInstance;
 import it.eng.parer.fascicolo.beans.IlogSessioneFascicoliDao;
 import it.eng.parer.fascicolo.beans.XmlFascCache;
 import it.eng.parer.fascicolo.beans.dto.BackendStorage;
@@ -76,7 +76,7 @@ public class LogSessioneFascicoliDao implements IlogSessioneFascicoliDao {
     XmlFascCache xmlFascCache;
 
     @Inject
-    AppServerInstance appServerInstance;
+    CustomServerInstance appServerInstance;
 
     @Inject
     EntityManager entityManager;

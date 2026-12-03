@@ -44,6 +44,8 @@ import org.slf4j.LoggerFactory;
 
 import it.eng.parer.fascicolo.beans.IConfigurationDao;
 import it.eng.parer.fascicolo.beans.ISalvataggioBackendDao;
+import it.eng.parer.fascicolo.beans.cache.CacheHelper;
+import it.eng.parer.fascicolo.beans.utils.CacheUtil;
 import it.eng.parer.fascicolo.beans.utils.ParametroApplDB;
 import it.eng.parer.fascicolo.beans.dto.BackendStorage;
 import it.eng.parer.fascicolo.beans.dto.ObjectStorageBackend;
@@ -105,6 +107,9 @@ public class SalvataggioBackendDao implements ISalvataggioBackendDao {
 
     @ConfigProperty(name = "bucket.name.ses.err.ko.fasc")
     Optional<String> bucketNameSesErrKoFasc;
+
+    @Inject
+    CacheHelper cacheHelper;
 
     @ConfigProperty(name = "quarkus.uuid")
     String instanceUUID;
@@ -450,6 +455,22 @@ public class SalvataggioBackendDao implements ISalvataggioBackendDao {
     }
 
     private DecBackend getBakendEntity(String nomeBackend) {
+        final String cacheKey = CacheUtil.genCacheKey("backend-id", nomeBackend);
+        String cachedId = cacheHelper.getBackendValue(cacheKey);
+        if (cachedId != null) {
+            try {
+                // riferimento: usato dai chiamanti solo come FK
+                return entityManager.getReference(DecBackend.class, Long.valueOf(cachedId));
+            } catch (NumberFormatException e) {
+                log.atWarn().log("Id backend non valido in cache per {}", nomeBackend);
+            }
+        }
+        DecBackend backend = loadBackendEntity(nomeBackend);
+        cacheHelper.putBackendValue(cacheKey, String.valueOf(backend.getIdDecBackend()));
+        return backend;
+    }
+
+    private DecBackend loadBackendEntity(String nomeBackend) {
         TypedQuery<DecBackend> query = entityManager.createQuery(
                 "Select d from DecBackend d where d.nmBackend = :nomeBackend", DecBackend.class);
         query.setParameter("nomeBackend", nomeBackend);
@@ -468,10 +489,21 @@ public class SalvataggioBackendDao implements ISalvataggioBackendDao {
     public BackendStorage getBackend(String nomeBackend) throws ObjectStorageException {
         try {
 
-            DecBackend backend = getBakendEntity(nomeBackend);
-            final BackendStorage.STORAGE_TYPE type = BackendStorage.STORAGE_TYPE
-                    .valueOf(backend.getNmTipoBackend());
-            final String backendName = backend.getNmBackend();
+            final String cacheKey = CacheUtil.genCacheKey("backend-type", nomeBackend);
+            String cachedType = cacheHelper.getBackendValue(cacheKey);
+            final BackendStorage.STORAGE_TYPE type;
+            final String backendName;
+            if (cachedType != null) {
+                type = BackendStorage.STORAGE_TYPE.valueOf(cachedType);
+                backendName = nomeBackend;
+            } else {
+                DecBackend backend = loadBackendEntity(nomeBackend);
+                type = BackendStorage.STORAGE_TYPE.valueOf(backend.getNmTipoBackend());
+                backendName = backend.getNmBackend();
+                cacheHelper.putBackendValue(cacheKey, type.name());
+                cacheHelper.putBackendValue(CacheUtil.genCacheKey("backend-id", nomeBackend),
+                        String.valueOf(backend.getIdDecBackend()));
+            }
 
             return new BackendStorage() {
                 private static final long serialVersionUID = 1L;
@@ -544,36 +576,51 @@ public class SalvataggioBackendDao implements ISalvataggioBackendDao {
     private ObjectStorageBackend getDynamicProviderConfiguration(final String nomeBackend,
             final String tipoUsoOs) throws ObjectStorageException {
 
-        List<DecConfigObjectStorage> resultList = fetchDynamicConfigurations(nomeBackend,
-                tipoUsoOs);
-
+        // in cache (Redis) solo bucket e indirizzo; le credenziali arrivano sempre dall'ambiente
+        final String cacheKey = CacheUtil.genCacheKey("os-config", nomeBackend, tipoUsoOs);
         String bucket = null;
-        String nomeSystemPropertyAccessKeyId = null;
-        String nomeSystemPropertySecretKey = null;
         String storageAddress = null;
-
-        for (DecConfigObjectStorage config : resultList) {
-            switch (config.getNmConfigObjectStorage()) {
-            case ACCESS_KEY_ID_SYS_PROP:
-                nomeSystemPropertyAccessKeyId = config.getDsValoreConfigObjectStorage();
-                break;
-            case BUCKET:
-                bucket = config.getDsValoreConfigObjectStorage();
-                break;
-            case SECRET_KEY_SYS_PROP:
-                nomeSystemPropertySecretKey = config.getDsValoreConfigObjectStorage();
-                break;
-            default:
-                throw ObjectStorageException.builder().message(
-                        "Impossibile stabilire la tipologia {0} tra quelle previste per l'object storage",
-                        tipoUsoOs).build();
+        String cached = cacheHelper.getBackendValue(cacheKey);
+        if (cached != null) {
+            String[] parts = cached.split("\\|", 2);
+            if (parts.length == 2 && StringUtils.isNotBlank(parts[0])
+                    && StringUtils.isNotBlank(parts[1])) {
+                bucket = parts[0];
+                storageAddress = parts[1];
             }
-            // identico per tutti perché definito nella tabella padre
-            storageAddress = config.getDecBackend().getDlBackendUri();
         }
 
-        validateDynamicConfiguration(bucket, nomeSystemPropertyAccessKeyId,
-                nomeSystemPropertySecretKey, storageAddress);
+        if (bucket == null) {
+            List<DecConfigObjectStorage> resultList = fetchDynamicConfigurations(nomeBackend,
+                    tipoUsoOs);
+
+            String nomeSystemPropertyAccessKeyId = null;
+            String nomeSystemPropertySecretKey = null;
+
+            for (DecConfigObjectStorage config : resultList) {
+                switch (config.getNmConfigObjectStorage()) {
+                case ACCESS_KEY_ID_SYS_PROP:
+                    nomeSystemPropertyAccessKeyId = config.getDsValoreConfigObjectStorage();
+                    break;
+                case BUCKET:
+                    bucket = config.getDsValoreConfigObjectStorage();
+                    break;
+                case SECRET_KEY_SYS_PROP:
+                    nomeSystemPropertySecretKey = config.getDsValoreConfigObjectStorage();
+                    break;
+                default:
+                    throw ObjectStorageException.builder().message(
+                            "Impossibile stabilire la tipologia {0} tra quelle previste per l'object storage",
+                            tipoUsoOs).build();
+                }
+                // identico per tutti perché definito nella tabella padre
+                storageAddress = config.getDecBackend().getDlBackendUri();
+            }
+
+            validateDynamicConfiguration(bucket, nomeSystemPropertyAccessKeyId,
+                    nomeSystemPropertySecretKey, storageAddress);
+            cacheHelper.putBackendValue(cacheKey, bucket + "|" + storageAddress);
+        }
 
         Optional<String> accessKeyId = getEnvironmentVariableAccessKeyId(tipoUsoOs);
         Optional<String> secretKey = getEnvironmentVariableSecretKey(tipoUsoOs);

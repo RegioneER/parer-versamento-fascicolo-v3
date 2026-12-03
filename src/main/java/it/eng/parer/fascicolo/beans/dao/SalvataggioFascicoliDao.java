@@ -38,7 +38,7 @@ import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.w3c.dom.Node;
 
-import it.eng.parer.fascicolo.beans.AppServerInstance;
+import it.eng.parer.fascicolo.beans.CustomServerInstance;
 import it.eng.parer.fascicolo.beans.ISalvataggioFascicoliDao;
 import it.eng.parer.fascicolo.beans.IlogSessioneFascicoliDao;
 import it.eng.parer.fascicolo.beans.XmlFascCache;
@@ -112,12 +112,19 @@ public class SalvataggioFascicoliDao implements ISalvataggioFascicoliDao {
 
     //
     private static final String LOG_FASCICOLO_ERR = "Errore interno nella fase di salvataggio fascicolo: ";
-    private static final TransformerFactory TRANSFORMER_FACTORY;
-    static {
-        TRANSFORMER_FACTORY = TransformerFactory.newInstance();
-        TRANSFORMER_FACTORY.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
-        TRANSFORMER_FACTORY.setAttribute(XMLConstants.ACCESS_EXTERNAL_STYLESHEET, "");
-    }
+    // TransformerFactory non e' thread-safe: una istanza per thread
+    private static final ThreadLocal<TransformerFactory> TRANSFORMER_FACTORY = ThreadLocal
+            .withInitial(() -> {
+                TransformerFactory factory = TransformerFactory.newInstance();
+                try {
+                    factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
+                    factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_STYLESHEET, "");
+                } catch (IllegalArgumentException e) {
+                    throw new IllegalStateException(
+                            "TransformerFactory non configurabile in modo sicuro", e);
+                }
+                return factory;
+            });
 
     @Inject
     MessaggiWSHelper messaggiWSHelper;
@@ -126,7 +133,7 @@ public class SalvataggioFascicoliDao implements ISalvataggioFascicoliDao {
     XmlFascCache xmlFascCache;
 
     @Inject
-    AppServerInstance appServerInstance;
+    CustomServerInstance appServerInstance;
 
     @Inject
     IlogSessioneFascicoliDao logSessioneFascicoliDao;
@@ -659,7 +666,8 @@ public class SalvataggioFascicoliDao implements ISalvataggioFascicoliDao {
                     fasLinkFascicolo.setFasFascicolo(tmpFasFascicolo);
                     if (link.getIdLinkFasc() != null) {
                         fasLinkFascicolo.setFasFascicoloLink(
-                                entityManager.find(FasFascicolo.class, link.getIdLinkFasc()));
+                                entityManager.getReference(FasFascicolo.class,
+                                        link.getIdLinkFasc()));
                     }
 
                     entityManager.persist(fasLinkFascicolo);
@@ -804,7 +812,7 @@ public class SalvataggioFascicoliDao implements ISalvataggioFascicoliDao {
             throws TransformerException {
         String xml = null;
 
-        Transformer transformer = TRANSFORMER_FACTORY.newTransformer();
+        Transformer transformer = TRANSFORMER_FACTORY.get().newTransformer();
         DOMSource source = new DOMSource(profilo);
         StreamResult result = new StreamResult(new StringWriter());
         transformer.transform(source, result);

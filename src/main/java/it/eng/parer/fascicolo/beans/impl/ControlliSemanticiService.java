@@ -37,7 +37,6 @@ import it.eng.parer.fascicolo.beans.utils.Costanti.TipiGestioneUDAnnullate;
 import it.eng.parer.fascicolo.beans.utils.CostantiDB.StatoConservazioneUnitaDoc;
 import it.eng.parer.fascicolo.beans.utils.messages.MessaggiWSBundle;
 import it.eng.parer.fascicolo.beans.utils.messages.MessaggiWSFormat;
-import it.eng.parer.fascicolo.jpa.entity.AroUnitaDoc;
 import it.eng.parer.fascicolo.jpa.entity.OrgAmbiente;
 import it.eng.parer.fascicolo.jpa.entity.OrgEnte;
 import it.eng.parer.fascicolo.jpa.entity.OrgStrut;
@@ -260,30 +259,33 @@ public class ControlliSemanticiService implements IControlliSemanticiService {
         Long anno = key.getAnno();
         String tipoReg = key.getTipoRegistro();
 
-        // lista entity JPA ritornate dalle Query
-        List<AroUnitaDoc> unitaDocS = null;
-
         // lancio query di controllo
         try {
-            // ricavo le ud presenti in base ai parametri impostati
-            final String queryStr = "select ud " + "from AroUnitaDoc ud " + "join ud.orgStrut org "
+            // proiezione dei soli campi necessari sull'UD piu' recente (nessuna entity, nessun
+            // caricamento lazy del tipo UD)
+            final String queryStr = "select ud.tiStatoConservazione, ud.idUnitaDoc, "
+                    + "ud.idDecRegistroUnitaDoc, ud.cdKeyUnitaDocNormaliz, "
+                    + "tud.tiSaveFile, tud.nmTipoUnitaDoc, tud.idTipoUnitaDoc "
+                    + "from AroUnitaDoc ud join ud.orgStrut org join ud.decTipoUnitaDoc tud "
                     + "where org.idStrut = :idStrutIn "
                     + " and ud.cdKeyUnitaDoc = :cdKeyUnitaDocIn "
                     + " and ud.aaKeyUnitaDoc = :aaKeyUnitaDocIn "
                     + " and ud.cdRegistroKeyUnitaDoc = :cdRegistroKeyUnitaDocIn "
                     + " order by ud.dtCreazione desc";
-            Query query = entityManager.createQuery(queryStr, AroUnitaDoc.class);
+            Query query = entityManager.createQuery(queryStr, Object[].class);
             query.setParameter("idStrutIn", idStruttura);
             query.setParameter("cdKeyUnitaDocIn", numero);
             query.setParameter("aaKeyUnitaDocIn", new BigDecimal(anno));
             query.setParameter("cdRegistroKeyUnitaDocIn", tipoReg);
-            unitaDocS = query.getResultList();
+            // mi interessa solo l'ultima (piu' recente)
+            query.setMaxResults(1);
+            List<Object[]> unitaDocS = query.getResultList();
 
-            // chiave già presente (uno o più righe trovate, mi interessa solo l'ultima -
-            // più recente)
+            // chiave già presente
             if (!unitaDocS.isEmpty()) {
+                Object[] ud = unitaDocS.get(0);
                 StatoConservazioneUnitaDoc scud = StatoConservazioneUnitaDoc
-                        .valueOf(unitaDocS.get(0).getTiStatoConservazione());
+                        .valueOf((String) ud[0]);
                 if (scud == StatoConservazioneUnitaDoc.ANNULLATA
                         && tguda == TipiGestioneUDAnnullate.CONSIDERA_ASSENTE) {
                     // commuto l'errore in UD annullata e rendo true come risposta: in pratica come
@@ -303,30 +305,28 @@ public class ControlliSemanticiService implements IControlliSemanticiService {
                     rcCheckChiave.setDsErr(MessaggiWSBundle.getString(MessaggiWSBundle.UD_002_001,
                             MessaggiWSFormat.formattaUrnPartUnitaDoc(key)));
 
-                    rcCheckChiave.setrLong(unitaDocS.get(0).getIdUnitaDoc());
+                    rcCheckChiave.setrLong((Long) ud[1]);
                     // se la chiave è già presente, oltre all'id dell'UD trovata,
                     // recupero il tipo di salvataggio. Mi serve sia nell'aggiunta documenti
                     // che nel recupero UD
-                    rcCheckChiave.setrString(unitaDocS.get(0).getDecTipoUnitaDoc().getTiSaveFile());
+                    rcCheckChiave.setrString((String) ud[4]);
                     //
-                    rcCheckChiave.setrStringExtended(
-                            unitaDocS.get(0).getDecTipoUnitaDoc().getNmTipoUnitaDoc());
+                    rcCheckChiave.setrStringExtended((String) ud[5]);
                     // lo stato conservazione viene usato per l'aggiunta doc:
                     // non posso aggiungere doc se l'ud è nello stato sbagliato
                     rcCheckChiave.setrObject(scud);
 
                     // recupero id registro
-                    rcCheckChiave.setrLongExtended(unitaDocS.get(0).getIdDecRegistroUnitaDoc());
+                    rcCheckChiave.setrLongExtended((Long) ud[2]);
                     // **************
                     // EXTENDED VALUES
                     // **************
                     // recupero id tipo ud
                     rcCheckChiave.getrMap().put(RispostaControlli.ValuesOnrMap.ID_TIPO_UD.name(),
-                            unitaDocS.get(0).getDecTipoUnitaDoc().getIdTipoUnitaDoc());
+                            ud[6]);
                     // recupero chiave normalizzata (se esiste)
                     rcCheckChiave.getrMap().put(
-                            RispostaControlli.ValuesOnrMap.CD_KEY_NORMALIZED.name(),
-                            unitaDocS.get(0).getCdKeyUnitaDocNormaliz());
+                            RispostaControlli.ValuesOnrMap.CD_KEY_NORMALIZED.name(), ud[3]);
                 }
                 return rcCheckChiave;
             }

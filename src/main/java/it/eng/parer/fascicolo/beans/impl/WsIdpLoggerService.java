@@ -28,7 +28,7 @@ import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import it.eng.parer.fascicolo.beans.AppServerInstance;
+import it.eng.parer.fascicolo.beans.CustomServerInstance;
 import it.eng.parer.fascicolo.beans.IControlliSemanticiService;
 import it.eng.parer.fascicolo.beans.IWsIdpLoggerService;
 import it.eng.parer.fascicolo.beans.dto.base.RispostaControlli;
@@ -55,7 +55,7 @@ public class WsIdpLoggerService implements IWsIdpLoggerService {
     IControlliSemanticiService controlliSemanticiService;
 
     @Inject
-    AppServerInstance asi;
+    CustomServerInstance asi;
 
     @Inject
     EntityManager entityManager;

@@ -19,6 +19,10 @@ package it.eng.parer.fascicolo.beans;
 
 import java.io.InputStream;
 import java.io.StringReader;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import java.util.concurrent.ConcurrentHashMap;
 
 import javax.xml.XMLConstants;
@@ -63,8 +67,8 @@ public class XmlFascCache {
 
     Schema versReqFascicoloSchema;
 
-    // cache degli Schema compilati da XSD del DB, indicizzati per hash del contenuto XSD
-    private final ConcurrentHashMap<Integer, Schema> xsdSchemaCache = new ConcurrentHashMap<>();
+    // cache degli Schema compilati da XSD del DB, indicizzati per SHA-256 del contenuto XSD
+    private final ConcurrentHashMap<String, Schema> xsdSchemaCache = new ConcurrentHashMap<>();
 
     @PostConstruct
     protected void initSingleton() {
@@ -117,7 +121,7 @@ public class XmlFascCache {
      */
     @Lock(value = Lock.Type.READ)
     public Schema getOrCompileSchema(String xsd, LSResourceResolver resolver) throws SAXException {
-        int key = xsd.hashCode();
+        String key = sha256(xsd);
         Schema cached = xsdSchemaCache.get(key);
         if (cached != null) {
             return cached;
@@ -138,6 +142,16 @@ public class XmlFascCache {
         Schema compiled = factory.newSchema(new StreamSource(new StringReader(xsd)));
         xsdSchemaCache.putIfAbsent(key, compiled);
         return xsdSchemaCache.get(key);
+    }
+
+    private static String sha256(String value) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(value.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException e) {
+            // SHA-256 e' sempre disponibile nella JVM
+            throw new IllegalStateException(e);
+        }
     }
 
 }

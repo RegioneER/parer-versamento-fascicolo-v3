@@ -19,6 +19,8 @@ package it.eng.parer.fascicolo.beans.utils.messages;
 
 import java.util.List;
 
+import it.eng.parer.fascicolo.beans.cache.CacheHelper;
+import it.eng.parer.fascicolo.beans.utils.CacheUtil;
 import it.eng.parer.fascicolo.jpa.entity.DecErrSacer;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -35,6 +37,9 @@ public class MessaggiWSHelper {
     @Inject
     EntityManager entityManager;
 
+    @Inject
+    CacheHelper cacheHelper;
+
     public List<DecErrSacer> caricaListaErrori() {
         final String queryStr = "SELECT e FROM DecErrSacer e ";
         Query query = entityManager.createQuery(queryStr);
@@ -42,12 +47,27 @@ public class MessaggiWSHelper {
         return query.getResultList();
     }
 
+    /**
+     * Restituisce il {@link DecErrSacer} indicato dal codice. L'id viene mantenuto nella cache
+     * distribuita e l'entity e' un riferimento (usato solo come FK dai chiamanti).
+     *
+     * @param cdErrore codice errore
+     *
+     * @return entity (o riferimento) corrispondente al codice
+     */
     @Transactional(value = TxType.REQUIRED)
     public DecErrSacer caricaDecErrore(String cdErrore) {
+        final String cacheKey = CacheUtil.genCacheKey("decerrore", cdErrore);
+        Long id = cacheHelper.getDecErroreId(cacheKey);
+        if (id != null) {
+            return entityManager.getReference(DecErrSacer.class, id);
+        }
         final String queryStr = "SELECT e FROM DecErrSacer e " + "where e.cdErr = :cdErr";
         Query query = entityManager.createQuery(queryStr);
         query.setParameter("cdErr", cdErrore);
-        return (DecErrSacer) query.getSingleResult();
+        DecErrSacer decErrSacer = (DecErrSacer) query.getSingleResult();
+        cacheHelper.putDecErroreId(cacheKey, decErrSacer.getIdErrSacer());
+        return decErrSacer;
     }
 
 }
